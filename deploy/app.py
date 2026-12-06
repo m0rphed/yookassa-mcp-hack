@@ -110,6 +110,7 @@ files.template(
     ),
     openrouter_api_key=optional(PROJECT_ENV, "OPENROUTER_API_KEY"),
     openrouter_model=optional(PROJECT_ENV, "OPENROUTER_MODEL", "openai/gpt-4o"),
+    demo_fail_payment_method_id=optional(PROJECT_ENV, "DEMO_FAIL_PAYMENT_METHOD_ID"),
     _sudo=True,
 )
 server.shell(

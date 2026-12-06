@@ -60,6 +60,27 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+function networkError(error: unknown): Error {
+  if (error instanceof Error) {
+    const cause = error.cause;
+    const code =
+      isRecord(cause) && typeof cause.code === "string" ? cause.code : "";
+    return new Error(
+      `YooKassa API network error: ${error.message}${code ? ` (${code})` : ""}`,
+    );
+  }
+
+  return new Error("YooKassa API network error");
+}
+
+async function apiFetch(url: URL, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    throw networkError(error);
+  }
+}
+
 function apiError(status: number, payload: unknown): Error {
   if (isRecord(payload) && typeof payload.description === "string") {
     const code = typeof payload.code === "string" ? payload.code : "error";
@@ -160,7 +181,7 @@ export async function checkYooKassaApi(
   const url = apiUrl(config, "/payments");
   url.searchParams.set("limit", "1");
 
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     headers: apiHeaders(config),
     signal: AbortSignal.timeout(15_000),
   });
@@ -184,7 +205,7 @@ export async function getYooKassaApiPayment(
   config: YooKassaApiConfig,
   id: string,
 ): Promise<YooKassaApiPaymentSummary> {
-  const response = await fetch(apiUrl(config, `/payments/${id}`), {
+  const response = await apiFetch(apiUrl(config, `/payments/${id}`), {
     headers: apiHeaders(config),
     signal: AbortSignal.timeout(15_000),
   });
@@ -235,7 +256,7 @@ export async function createYooKassaApiPayment(
     body.metadata = input.metadata;
   }
 
-  const response = await fetch(apiUrl(config, "/payments"), {
+  const response = await apiFetch(apiUrl(config, "/payments"), {
     method: "POST",
     headers: {
       ...apiHeaders(config),

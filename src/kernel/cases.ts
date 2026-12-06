@@ -1,5 +1,6 @@
 import { envWithDefault, requiredEnv } from "../config.js";
 import {
+  createYooKassaApiPayment,
   getYooKassaApiPayment,
   type YooKassaApiPaymentSummary,
 } from "../yookassa-api.js";
@@ -58,6 +59,36 @@ function pendingRecovery(caseRecord: CaseRecord): PaymentAttempt | undefined {
   return caseRecord.attempts.find(
     (attempt) => attempt.purpose === "recovery" && attempt.status === "pending",
   );
+}
+
+export async function simulateFailedAutopay(): Promise<{
+  caseRecord: CaseRecord;
+  obligation: Obligation;
+}> {
+  const created = await createYooKassaApiPayment(
+    apiConfig(),
+    {
+      amountValue: "2.00",
+      amountCurrency: "RUB",
+      capture: true,
+      paymentMethodId: requiredEnv("DEMO_FAIL_PAYMENT_METHOD_ID"),
+      description: "Продлёнка: демо отказ автоплатежа",
+      metadata: {
+        purpose: "prodlenka_demo_fail",
+      },
+    },
+    crypto.randomUUID(),
+  );
+
+  const fetched = await getYooKassaApiPayment(apiConfig(), created.id);
+  if (fetched.status !== "canceled") {
+    throw new Error(
+      `Demo fail expected canceled autopay, got ${fetched.status} (${fetched.id})`,
+    );
+  }
+
+  const caseRecord = await importFailedAutopay(fetched.id);
+  return showCase(caseRecord.id);
 }
 
 export async function importFailedAutopay(paymentId: string): Promise<CaseRecord> {
@@ -119,7 +150,11 @@ export async function importFailedAutopay(paymentId: string): Promise<CaseRecord
 export async function handleCustomerMessage(
   caseId: string,
   message: string,
-): Promise<{ caseRecord: CaseRecord; intent: ClassifiedIntent }> {
+): Promise<{
+  caseRecord: CaseRecord;
+  obligation: Obligation;
+  intent: ClassifiedIntent;
+}> {
   const intent = await classifyIntent(message);
   await recordMessage(caseId, message);
   await withStore((store) => {
@@ -145,8 +180,8 @@ export async function handleCustomerMessage(
     }
   }
 
-  const { caseRecord } = await showCase(caseId);
-  return { caseRecord, intent };
+  const shown = await showCase(caseId);
+  return { ...shown, intent };
 }
 
 export async function recordMessage(caseId: string, message: string): Promise<CaseRecord> {

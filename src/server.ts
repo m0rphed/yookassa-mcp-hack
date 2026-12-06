@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { envWithDefault, requiredEnv } from "./config.js";
 import {
@@ -7,8 +8,8 @@ import {
   listCases,
   pollPendingRecoveries,
   showCase,
+  simulateFailedAutopay,
 } from "./kernel/cases.js";
-import type { CaseRecord, Obligation } from "./kernel/types.js";
 import { getYooKassaApiPayment } from "./yookassa-api.js";
 
 const app = new Hono();
@@ -32,122 +33,43 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
-function renderCase(caseRecord: CaseRecord, obligation?: Obligation): string {
-  const consent = obligation
-    ? obligation.consent.autopayAllowed
-      ? "автоплатёж разрешён"
-      : "автоплатёж выключен"
-    : "";
-  const amount = obligation
-    ? `${obligation.amountValue} ${obligation.amountCurrency}`
-    : "";
-  const attempts = caseRecord.attempts
-    .map((attempt) => {
-      const reason = attempt.cancellationReason
-        ? ` · ${attempt.cancellationReason}`
-        : "";
-      const link = attempt.confirmationUrl
-        ? ` · <a href="${escapeHtml(attempt.confirmationUrl)}">оплатить</a>`
-        : "";
-      return `<li>${escapeHtml(attempt.purpose)} · ${escapeHtml(attempt.channel)} · ${escapeHtml(attempt.status)}${escapeHtml(reason)}${link}</li>`;
-    })
-    .join("");
-  const events = caseRecord.events
-    .map(
-      (event) =>
-        `<li><time>${escapeHtml(event.at)}</time> ${escapeHtml(event.type)} — ${escapeHtml(event.detail)}</li>`,
-    )
-    .join("");
-  const message = caseRecord.customerMessage
-    ? `<p>Сообщение: ${escapeHtml(caseRecord.customerMessage)}</p>`
-    : "";
-  const access = caseRecord.accessRestoredAt
-    ? `<p>Доступ восстановлен: ${escapeHtml(caseRecord.accessRestoredAt)}</p>`
-    : "";
-
-  return `<!doctype html><meta charset=utf-8><title>Продлёнка · кейс</title>
-<style>body{font:16px/1.4 sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem}time{color:#555}</style>
-<h1>Кейс ${escapeHtml(caseRecord.status)}</h1>
-<p>${escapeHtml(amount)} · ${escapeHtml(consent)}</p>
-${message}${access}
-<h2>Попытки</h2><ul>${attempts}</ul>
-<h2>Написать клиенту</h2>
-<form method="post" action="/cases/${escapeHtml(caseRecord.id)}/message">
-<textarea name="text" rows="3" style="width:100%" placeholder="Не списывайте автоматически, оплачу сам"></textarea>
-<p><button type="submit">Разобрать намерение</button></p>
-</form>
-<h2>Лента</h2><ul>${events}</ul>`;
-}
-
 app.get("/healthz", (c) => c.json({ ok: true }));
 
-app.get("/", async (c) => {
+app.get("/api/cases", async (c) => {
   const cases = await listCases();
-  const items = cases
-    .map(
-      (item) =>
-        `<li><a href="/cases/${escapeHtml(item.id)}">${escapeHtml(item.status)}</a> ${escapeHtml(item.id)}</li>`,
-    )
-    .join("");
-  return c.html(
-    `<!doctype html><meta charset=utf-8><title>Продлёнка</title>
-<style>body{font:16px/1.4 sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem}</style>
-<h1>Продлёнка</h1><ul>${items || "<li>Кейсов нет</li>"}</ul>`,
-  );
+  return c.json({ cases });
 });
 
-app.get("/cases/:id", async (c) => {
+app.get("/api/cases/:id", async (c) => {
   try {
-    const { caseRecord, obligation } = await showCase(c.req.param("id"));
-    return c.html(renderCase(caseRecord, obligation));
+    return c.json(await showCase(c.req.param("id")));
   } catch {
-    return c.text("Case not found", 404);
+    return c.json({ error: "Case not found" }, 404);
   }
 });
 
-app.post("/cases/:id/message", async (c) => {
-  const id = c.req.param("id");
-  const contentType = c.req.header("content-type") ?? "";
-  let text = "";
-
-  if (contentType.includes("application/json")) {
-    const body: unknown = await c.req.json().catch(() => null);
-    if (isRecord(body) && typeof body.text === "string") {
-      text = body.text;
-    }
-  } else {
-    const body = await c.req.parseBody();
-    if (typeof body.text === "string") {
-      text = body.text;
-    }
-  }
-
-  text = text.trim();
+app.post("/api/cases/:id/messages", async (c) => {
+  const body: unknown = await c.req.json().catch(() => null);
+  const text =
+    isRecord(body) && typeof body.text === "string" ? body.text.trim() : "";
   if (!text) {
-    return c.text("text required", 400);
+    return c.json({ error: "text required" }, 400);
   }
 
   try {
-    const { caseRecord, intent } = await handleCustomerMessage(id, text);
-    const accept = c.req.header("accept") ?? "";
-    if (accept.includes("application/json")) {
-      return c.json({
-        intent: intent.intent,
-        summary: intent.summary,
-        status: caseRecord.status,
-      });
-    }
-    return c.redirect(`/cases/${id}`);
+    return c.json(await handleCustomerMessage(c.req.param("id"), text));
   } catch {
-    return c.text("Case not found", 404);
+    return c.json({ error: "Case not found" }, 404);
+  }
+});
+
+app.post("/api/demo/fail-autopay", async (c) => {
+  try {
+    return c.json(await simulateFailedAutopay());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[demo] fail-autopay: ${message}`);
+    return c.json({ error: message }, 500);
   }
 });
 
@@ -197,6 +119,9 @@ app.post(webhookPath, async (c) => {
 
   return c.json({ ok: true });
 });
+
+app.use("/*", serveStatic({ root: "./dist/public" }));
+app.get("*", serveStatic({ path: "./dist/public/index.html" }));
 
 const hostname = envWithDefault("HOST", "127.0.0.1");
 const port = Number(envWithDefault("PORT", "3000"));
