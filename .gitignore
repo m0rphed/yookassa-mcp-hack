@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.jj/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+data/
+
+# Working notes stay local; only README.md is for the repo.
+*.md
+!README.md

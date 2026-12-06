@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "yookassa": {
+      "url": "https://mcp.yookassa.ru",
+      "bearerTokenEnvVar": "YOOKASSA_MCP_TOKEN",
+      "enabledTools": [
+        "create_payment",
+        "get_payment",
+        "get_payments"
+      ]
+    }
+  }
+}
