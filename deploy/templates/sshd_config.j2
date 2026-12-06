@@ -1,0 +1,37 @@
+# /etc/ssh/sshd_config
+# Managed by pyinfra - do not edit
+
+Port {{ ssh_new_port }}
+{% for port in ssh_additional_ports | default([]) %}
+Port {{ port }}
+{% endfor %}
+AddressFamily any
+ListenAddress 0.0.0.0
+ListenAddress ::
+
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+PasswordAuthentication no
+PermitEmptyPasswords no
+KbdInteractiveAuthentication no
+UsePAM yes
+
+X11Forwarding no
+PrintMotd no
+MaxAuthTries 3
+MaxSessions 5
+LoginGraceTime 30
+ClientAliveInterval 60
+ClientAliveCountMax 3
+
+AllowUsers {{ deploy_user }}
+
+AllowAgentForwarding yes
+AllowTcpForwarding yes
+GatewayPorts no
+
+SyslogFacility AUTH
+LogLevel INFO
+
+Subsystem sftp /usr/lib/openssh/sftp-server

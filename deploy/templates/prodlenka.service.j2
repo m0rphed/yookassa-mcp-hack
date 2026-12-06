@@ -1,0 +1,17 @@
+[Unit]
+Description=Prodlenka Hono app
+After=network.target
+
+[Service]
+Type=simple
+User={{ deploy_user }}
+Group={{ deploy_user }}
+WorkingDirectory={{ app_dir }}
+EnvironmentFile=/etc/prodlenka.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+{{ domain }} {
+	log {
+		output stdout
+		format console
+	}
+	encode gzip
+	reverse_proxy 127.0.0.1:{{ app_port }} {
+		flush_interval -1
+	}
+}

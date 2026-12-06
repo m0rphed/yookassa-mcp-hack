@@ -1,0 +1,19 @@
+# /etc/fail2ban/jail.local
+# Managed by pyinfra — do not edit
+
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 {{ trusted_ip }}
+
+maxretry = 4
+bantime  = 1h
+findtime = 10m
+
+bantime.increment = true
+bantime.factor    = 2
+bantime.maxtime   = 30d
+
+[sshd]
+enabled  = true
+port     = {{ ssh_ports }}
+logpath  = %(sshd_log)s
+backend  = systemd
